@@ -7,10 +7,16 @@ Welcome to **Deskline**, your self-service portal for submitting customer suppor
 ## 1. Getting Started
 
 ### Signing In
-1. Open the Deskline web portal in your browser.
-2. Click **Sign in with Google** at the bottom of the left navigation sidebar.
-3. Choose your work or personal Google account.
-4. Once signed in, Deskline opens your **Client Dashboard**, displaying only your own support requests.
+1. Open the Deskline web portal in your browser (or go directly to `?portal=client`).
+2. Select the **Client** login portal tab.
+3. Choose one of the available Client sign-in methods:
+   - **Sign in with Active Directory as Client:** Sign in using your organization's Microsoft Active Directory (Entra ID) work or school account via popup.
+   - **Continue with Google as Client:** Sign in with your verified Google account for live cloud sync.
+   - **Client Workspace Account:** Select your listed Client workspace account and click **Sign in to Client Portal**.
+4. Once signed in, Deskline opens your **Client Dashboard**, displaying only your own support requests (`Dashboard`, `My Tickets`, and `Submit Ticket`).
+5. Click **Sign out** at the bottom of the left sidebar whenever you finish your session.
+
+> **Note:** Each role logs in separately. If your Active Directory or Google account is assigned a staff role (such as Officer, Ticket Assigner, Administrator, or Auditor), Deskline will direct you to sign in on that role's dedicated portal.
 
 ### Switching Light & Dark Mode
 Click the **Dark Mode / Light Mode** button at the bottom of the sidebar at any time to switch themes for comfortable viewing.
@@ -101,8 +107,11 @@ Use the status filter tabs at the top of **My Tickets** (`All`, `Open`, `In Prog
 
 ## 7. Frequently Asked Questions (FAQ)
 
+**Q: Can I sign in with my company Microsoft Active Directory (Entra ID) account?**  
+Yes. On the **Client** login portal (`?portal=client`), click **Sign in with Active Directory as Client** and allow the Microsoft sign-in popup. Once verified, you will land directly on your Client Dashboard.
+
 **Q: Can I upload a screenshot directly from my computer?**  
-Yes. When submitting a new ticket, sign in with Google and upload any `PNG`, `JPG`, `WEBP`, `GIF`, `PDF`, `TXT`, or `CSV` file up to 5 MB.
+Yes. When signed in with **Active Directory** or **Google**, you can upload any `PNG`, `JPG`, `WEBP`, `GIF`, `PDF`, `TXT`, or `CSV` file up to 5 MB when submitting a new ticket.
 
 **Q: Why can't I edit my ticket's status or assignee?**  
 Ticket assignment and status transitions are managed by our Ticket Assigner, Officers, and Administrators to maintain accurate SLA tracking. If your priority changes or you have extra details, post a reply in the ticket thread.

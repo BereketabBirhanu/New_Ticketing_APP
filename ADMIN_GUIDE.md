@@ -19,34 +19,55 @@ Deskline enforces role-based access control (RBAC) in both the user interface an
 ### Complete Role Permission Matrix
 | Capability | Administrator | Ticket Assigner | Officer | Client | Auditor |
 | --- | :---: | :---: | :---: | :---: | :---: |
-| View Operations Dashboard & Full Queue | Yes | Yes | Yes | Own tickets only | Yes (Read-Only) |
-| Create New Ticket | Yes | Yes | Yes | Yes | No |
+| Separate Login Portal URL | `?portal=admin` | `?portal=assigner` | `?portal=officer` | `?portal=client` | `?portal=auditor` |
+| Operations Dashboard | Yes | Yes | Yes (Task Focus) | Client Dashboard only | Yes (Audit Focus) |
+| Ticket Queue / My Assigned Tasks | Full Queue | Full Queue | Assigned Tasks + Queue | My Tickets only | Read-Only Register |
+| Create New Ticket | Yes | Yes | No | Yes | No |
 | Assign / Reassign Tickets | **Yes** | **Yes** | No | No | No |
 | Edit Priority, Category, Fiscal Year & Quarter | **Yes** | **Yes** | No | No | No |
 | Update Ticket Status (Perform Task) | **Yes** | **Yes** | **Yes** | Reopen from Waiting | No |
 | Post Public Replies & Internal Private Notes | **Yes** | **Yes** | **Yes** | Public only | No |
 | Use **AI Draft Reply** | **Yes** | **Yes** | **Yes** | No | No |
-| View Quarterly Reports & Export CSV | **Yes** | **Yes** | **Yes** | No | **Yes** |
-| Add Users, Change Roles & Remove Users | **Yes** | View only | View only | No | View only |
+| Quarterly Reports & CSV / Print Export | **Yes** | **Yes** | No | No | **Yes** |
+| Performance Analytics | **Yes** | No | No | No | **Yes** |
+| Users & Roles Page | **Manage** | No | No | No | **Read-Only** |
 
 ---
 
-## 2. Signing In & Role Preview Mode
+## 2. Separate Role Login Portals
 
-### Live Workspace (Google Sign-In)
-1. Click **Sign in with Google** at the bottom of the left sidebar.
-2. Select your authorized Google account.
-3. Deskline automatically resolves your role from the Firestore `/roles/{uid}` directory (or bootstrapped Administrator email) and opens your role-specific **Dashboard**.
+Deskline requires every role (**Administrator**, **Ticket Assigner**, **Officer**, **Client**, and **Auditor**) to sign in separately before accessing their authorized pages.
 
-### Interactive 5-Role Preview Mode
-Before signing in, you can explore every workflow using the **Preview Role** switcher in the sidebar:
-- **Admin** (*Bereketab Birhanu*)
-- **Assigner** (*Mulualem*)
-- **Officer** (*Officer*)
-- **Client** (*Jordan Mercer*)
-- **Auditor** (*Sophia Ramirez*)
+1. Open Deskline (or navigate directly to a role's portal link: `?portal=admin`, `?portal=assigner`, `?portal=officer`, `?portal=client`, or `?portal=auditor`).
+2. Select your role tab on the **Role-Based Access Portal**.
+3. Sign in using any of the three supported authentication methods:
+   - **Microsoft Active Directory (Entra ID / Azure AD):** Click **Sign in with Active Directory as `<Role>`** to authenticate via OAuth 2.0 + OIDC (PKCE) popup. The server verifies your AD identity, resolves your Deskline role from Entra ID App Roles, AD Security Groups (`AD_ROLE_*_GROUPS`), or UPN/email mappings (`AD_ROLE_*_USERS`), and blocks sign-in if your account belongs to a different role portal.
+   - **Continue with Google as `<Role>`:** Authenticates via Firebase Auth and strictly verifies your assigned role in Firestore `/roles/{uid}`. If your Google account belongs to a different role, login is blocked with a clear message directing you to the right portal.
+   - **Workspace Role Account:** Select your authorized account for that role (e.g., *Bereketab Birhanu* for Administrator, *Mulualem* for Ticket Assigner, *Officer* for Officer, *Sophia Ramirez* for Auditor) and click **Sign in to `<Role>` Portal**.
+4. Once logged in, only the pages authorized for your role are shown in the sidebar.
+5. To switch to a different role, click **Sign out** at the bottom of the left sidebar and sign in through the other role's login portal.
 
-> Note: Preview mode uses in-memory sample data. Sign in with Google to save changes persistently to Cloud Firestore.
+### 2.1 Configuring Microsoft Active Directory (Entra ID / Azure AD)
+
+Deskline integrates with Microsoft Entra ID (Azure AD) using **OAuth 2.0 Authorization Code Flow + OpenID Connect (OIDC) with PKCE (S256)** via a popup callback flow.
+
+1. **Register the App in Microsoft Entra ID (`https://entra.microsoft.com`):**
+   - Go to **Identity → Applications → App registrations → New registration**.
+   - Add **Web** Redirect URIs pointing to `<YOUR_APP_URL>/auth/ad/callback` (add both development and production URLs if applicable).
+   - Under **Certificates & secrets**, generate a new **Client Secret**.
+   - Under **API permissions**, verify delegated permissions: `openid`, `profile`, `email`, and `User.Read` (add `GroupMember.Read.All` with admin consent if mapping roles via AD Security Groups).
+2. **Set Server Environment Variables (Never Commit Secrets):**
+   - `AD_TENANT_ID` — Directory (tenant) ID (GUID or verified domain)
+   - `AD_CLIENT_ID` — Application (client) ID
+   - `AD_CLIENT_SECRET` — Client Secret value (stored server-side only)
+3. **Map Active Directory Users to Deskline Roles (Highest-Priority Match Wins):**
+   Deskline resolves every AD user's role on the server in this order (`admin` → `assigner` → `officer` → `auditor` → default `client`):
+   - **Azure App Roles (`roles` ID token claim):** `admin` / `administrator` / `deskline.admin`, `assigner` / `deskline.assigner`, `officer` / `deskline.officer`, `auditor` / `deskline.auditor`.
+   - **AD Security Groups (Object IDs or Display Names, comma-separated):** `AD_ROLE_ADMIN_GROUPS`, `AD_ROLE_ASSIGNER_GROUPS`, `AD_ROLE_OFFICER_GROUPS`, `AD_ROLE_AUDITOR_GROUPS`.
+   - **Explicit User Emails / UPNs (comma-separated):** `AD_ROLE_ADMIN_USERS`, `AD_ROLE_ASSIGNER_USERS`, `AD_ROLE_OFFICER_USERS`, `AD_ROLE_AUDITOR_USERS`.
+4. **Role Portal Isolation Enforcement:**
+   - If an Active Directory user resolved as `officer` attempts to log in through `?portal=admin`, the server rejects the login (`403`) and prompts them to sign in through the **Officer** login portal (`?portal=officer`).
+   - AD sessions use server-signed Bearer tokens stored strictly in browser memory (8-hour lifetime) and are immediately revoked server-side on **Sign out**.
 
 ---
 
@@ -92,9 +113,10 @@ You can assign or reassign a ticket from four places: **Dashboard**, **Kanban ca
 3. Select the assignee (or **Unassigned** to return to the triage pool) and click **Save Assignment**.
 
 ### Step 3 — Performing the Task (Officer / Administrator)
-1. Click any ticket to open the **Ticket Detail Drawer** (or drag cards across Kanban columns).
-2. Review the client's description, uploaded screenshot/file attachment, and prior thread messages.
-3. Move the **Status** from `Open` → `In Progress` while working, `Waiting on Customer` if you need clarification, and `Resolved` once completed.
+1. Officers sign in at `?portal=officer` and open **My Assigned Tasks** (automatically filtered to tasks assigned to them, with an option to view other assignees if needed).
+2. Click any ticket to open the **Ticket Detail Drawer** (or drag cards across Kanban columns).
+3. Review the client's description, uploaded screenshot/file attachment, and prior thread messages.
+4. Move the **Status** from `Open` → `In Progress` while working, `Waiting on Customer` if you need clarification, and `Resolved` once completed.
    - When marked **Resolved**, Deskline automatically records the resolution duration for SLA reporting.
 
 ---
@@ -158,7 +180,12 @@ Navigate to **Quarterly Reports** in the sidebar. Deskline follows a **July 1 �
 ## 8. Governance, Security & Troubleshooting
 
 - **Security Rules Review:** Periodically audit `firestore.rules` (using `npx eslint firestore.rules`) and review the **Users & Roles** roster with an Auditor to revoke access for departed personnel.
-- **Attachments:** Supported formats are PNG, JPG, WEBP, GIF, PDF, TXT, and CSV up to **5 MB** per ticket. All uploads require a verified Firebase ID token and server-side magic-byte validation.
-- **Permission Denied Errors:** Confirm the user's Google account is signed in with a verified email and has the expected role assigned under `/roles/{uid}`.
+- **Attachments:** Supported formats are PNG, JPG, WEBP, GIF, PDF, TXT, and CSV up to **5 MB** per ticket. All server-stored uploads require either a verified Firebase ID token or a valid Active Directory Bearer session token, plus server-side magic-byte validation.
+- **Active Directory Sign-In Issues:**
+  - *Not configured error:* Verify `AD_TENANT_ID`, `AD_CLIENT_ID`, and `AD_CLIENT_SECRET` are set in server secrets and that the server was restarted.
+  - *Redirect URI mismatch (`AADSTS50011`):* Copy the exact Redirect URI shown under **Active Directory (Entra ID) setup details** on the login screen and register it under **Entra ID → Authentication → Web → Redirect URIs**.
+  - *Wrong role portal message:* Confirm the user's AD Security Group, Azure App Role, or UPN allowlist matches the intended Deskline role, then sign in through that role's dedicated portal.
+  - *Popup blocked:* Allow browser popups for the Deskline domain so the Microsoft Entra ID sign-in window can open.
+- **Google / Firestore Permission Denied Errors:** Confirm the user's Google account is signed in with a verified email and has the expected role assigned under `/roles/{uid}`.
 - **AI Feature Unavailable:** Verify `GEMINI_API_KEY` is configured on the backend server environment (never exposed to the browser).
 - **Adding Future Fiscal Years:** Follow Section 8.3 of [SDLC.md](./SDLC.md) before July 1 of any new fiscal cycle.

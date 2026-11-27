@@ -40,6 +40,7 @@ interface DashboardViewProps {
   managedUsers: ManagedUser[];
   viewerRole: UserRole;
   viewerName: string;
+  viewerUid: string;
   onSelectTicket: (ticket: Ticket) => void;
   onAssignTicket?: (ticket: Ticket) => void;
   onOpenQueue: (preset?: {
@@ -69,6 +70,7 @@ export function DashboardView({
   managedUsers,
   viewerRole,
   viewerName,
+  viewerUid,
   onSelectTicket,
   onAssignTicket,
   onOpenQueue,
@@ -83,7 +85,9 @@ export function DashboardView({
   const isAuditor = viewerRole === 'auditor';
   const isClient = viewerRole === 'client';
   const canAssign = isAdmin || isAssigner;
-  const canCreate = !isAuditor;
+  const canCreate = isAdmin || isAssigner || isClient;
+  const canViewReports = isAdmin || isAssigner || isAuditor;
+  const canViewTeam = isAdmin || isAuditor;
   const [selectedFiscalYear, setSelectedFiscalYear] =
     useState<FiscalYear>(FISCAL_YEAR_LABEL);
   const activeFyMeta = FISCAL_YEAR_CONFIGS[selectedFiscalYear];
@@ -413,20 +417,24 @@ export function DashboardView({
         <div className="flex items-center gap-2.5 flex-wrap">
           <button
             type="button"
-            onClick={() => onOpenQueue()}
+            onClick={() =>
+              onOpenQueue(isOfficer ? { assignee: viewerUid, status: 'Active' } : undefined)
+            }
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-[#E36821]/50 hover:text-[#E36821] dark:hover:text-[#F68D1F] transition-colors cursor-pointer whitespace-nowrap"
           >
             <Inbox className="w-3.5 h-3.5" />
-            Open Queue
+            {isOfficer ? 'My Assigned Tasks' : 'Open Queue'}
           </button>
-          <button
-            type="button"
-            onClick={() => onOpenReports(undefined, selectedFiscalYear)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-[#E36821] text-white hover:bg-[#CC5A19] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <CalendarRange className="w-3.5 h-3.5" />
-            Quarterly Report
-          </button>
+          {canViewReports && (
+            <button
+              type="button"
+              onClick={() => onOpenReports(undefined, selectedFiscalYear)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-[#E36821] text-white hover:bg-[#CC5A19] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <CalendarRange className="w-3.5 h-3.5" />
+              Quarterly Report
+            </button>
+          )}
         </div>
       </div>
 
@@ -491,7 +499,11 @@ export function DashboardView({
 
         <button
           type="button"
-          onClick={() => onOpenReports(undefined, selectedFiscalYear)}
+          onClick={() =>
+            canViewReports
+              ? onOpenReports(undefined, selectedFiscalYear)
+              : onOpenQueue({ status: 'Resolved', assignee: isOfficer ? viewerUid : 'All' })
+          }
           className="text-left bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#E36821]/50 rounded-xl p-5 transition-colors cursor-pointer"
         >
           <div className="flex items-center justify-between">
@@ -523,7 +535,9 @@ export function DashboardView({
                     {activeFyMeta.fullLabel} Quarterly Volume (Q1 Starts July)
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Click any quarter to inspect full audit metrics and export CSV.
+                    {canViewReports
+                      ? 'Click any quarter to inspect full audit metrics and export CSV.'
+                      : 'Click any quarter to filter tickets in that fiscal period.'}
                   </p>
                 </div>
                 <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400 shrink-0">
@@ -570,7 +584,15 @@ export function DashboardView({
                   <button
                     key={q.id}
                     type="button"
-                    onClick={() => onOpenReports(q.id, selectedFiscalYear)}
+                    onClick={() =>
+                      canViewReports
+                        ? onOpenReports(q.id, selectedFiscalYear)
+                        : onOpenQueue({
+                            quarter: q.id,
+                            fiscalYear: selectedFiscalYear,
+                            assignee: isOfficer ? viewerUid : 'All',
+                          })
+                    }
                     className="group flex flex-col items-center h-full justify-end cursor-pointer focus:outline-none"
                   >
                     <div className="font-mono text-xs font-semibold tabular-nums text-slate-900 dark:text-slate-100 mb-1.5">
@@ -645,13 +667,15 @@ export function DashboardView({
                   Active assignments across team members
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={onOpenTeam}
-                className="text-xs font-medium text-[#E36821] dark:text-[#F68D1F] hover:underline cursor-pointer whitespace-nowrap"
-              >
-                Manage roles
-              </button>
+              {canViewTeam && (
+                <button
+                  type="button"
+                  onClick={onOpenTeam}
+                  className="text-xs font-medium text-[#E36821] dark:text-[#F68D1F] hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  {isAuditor ? 'View directory' : 'Manage roles'}
+                </button>
+              )}
             </div>
 
             <div className="mt-5 space-y-3.5">
@@ -855,14 +879,26 @@ export function DashboardView({
           </div>
 
           <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800 space-y-2">
-            <button
-              type="button"
-              onClick={onOpenTeam}
-              className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-[#E36821]/50 hover:text-[#E36821] dark:hover:text-[#F68D1F] transition-colors cursor-pointer"
-            >
-              <span>Add User or Update Roles</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            {canViewTeam && (
+              <button
+                type="button"
+                onClick={onOpenTeam}
+                className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-[#E36821]/50 hover:text-[#E36821] dark:hover:text-[#F68D1F] transition-colors cursor-pointer"
+              >
+                <span>{isAuditor ? 'View Users & Roles Directory' : 'Add User or Update Roles'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {isOfficer && (
+              <button
+                type="button"
+                onClick={() => onOpenQueue({ assignee: viewerUid, status: 'Active' })}
+                className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-[#E36821]/50 hover:text-[#E36821] dark:hover:text-[#F68D1F] transition-colors cursor-pointer"
+              >
+                <span>Open My Assigned Tasks</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
             {canCreate && (
               <button
                 type="button"

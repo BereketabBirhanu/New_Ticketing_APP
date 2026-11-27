@@ -5,7 +5,96 @@ import type {
   TicketComment,
   TriageSuggestion,
   UploadedAttachment,
+  UserRole,
 } from '../types';
+
+// In-memory Active Directory Bearer token (never persisted to localStorage/sessionStorage)
+let adSessionToken: string | null = null;
+
+export function setAdSessionToken(token: string | null): void {
+  adSessionToken = token;
+}
+
+export function getAdSessionToken(): string | null {
+  return adSessionToken;
+}
+
+export interface AdConfigResponse {
+  configured: boolean;
+  callbackUrl: string;
+  tenantConfigured: boolean;
+  hasGroupMapping: boolean;
+}
+
+export interface AdAuthenticatedUser {
+  uid: string;
+  displayName: string;
+  email: string;
+  upn: string;
+  department: string;
+  jobTitle: string;
+  role: UserRole;
+  tenantId: string;
+  groups: string[];
+}
+
+export async function fetchAdConfig(): Promise<AdConfigResponse> {
+  const res = await fetch('/api/auth/ad/config');
+  if (!res.ok) {
+    throw new Error('Unable to check Active Directory integration status.');
+  }
+  return (await res.json()) as AdConfigResponse;
+}
+
+export async function requestAdAuthUrl(
+  role: UserRole
+): Promise<{ url: string; callbackUrl: string }> {
+  const res = await fetch(`/api/auth/ad/url?role=${encodeURIComponent(role)}`);
+  const data = (await res.json()) as {
+    url?: string;
+    callbackUrl?: string;
+    error?: string;
+  };
+  if (!res.ok || !data.url) {
+    throw new Error(data.error || 'Unable to start Active Directory sign-in.');
+  }
+  return { url: data.url, callbackUrl: data.callbackUrl || '' };
+}
+
+export async function exchangeAdAuthCode(
+  code: string
+): Promise<{ token: string; user: AdAuthenticatedUser }> {
+  const res = await fetch('/api/auth/ad/exchange', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  });
+  const data = (await res.json()) as {
+    token?: string;
+    user?: AdAuthenticatedUser;
+    error?: string;
+  };
+  if (!res.ok || !data.token || !data.user) {
+    throw new Error(data.error || 'Could not complete Active Directory sign-in.');
+  }
+  return { token: data.token, user: data.user };
+}
+
+export async function logoutAdSession(): Promise<void> {
+  const token = adSessionToken;
+  adSessionToken = null;
+  if (!token) return;
+  try {
+    await fetch('/api/auth/ad/logout', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+  } catch {
+    // Ignore network cleanup failure on sign-out
+  }
+}
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
   const headers: Record<string, string> = {
@@ -15,9 +104,13 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
     try {
       const token = await auth.currentUser.getIdToken();
       headers.Authorization = `Bearer ${token}`;
+      return headers;
     } catch {
-      // Proceed without token if unavailable
+      // Proceed to check AD token
     }
+  }
+  if (adSessionToken) {
+    headers.Authorization = `Bearer ${adSessionToken}`;
   }
   return headers;
 }
@@ -96,7 +189,7 @@ export async function uploadAttachmentFile(
   isAuthenticated: boolean
 ): Promise<UploadedAttachment> {
   if (!isAuthenticated) {
-    // Local preview session: generate an ephemeral object URL without writing unauthenticated files to disk
+    // Local workspace session: generate an ephemeral object URL without writing unauthenticated files to disk
     const localUrl = URL.createObjectURL(file);
     return {
       attachmentName: file.name.slice(0, 180),

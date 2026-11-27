@@ -7,7 +7,6 @@ import {
   Kanban,
   LayoutDashboard,
   List,
-  LogIn,
   LogOut,
   Menu,
   Moon,
@@ -16,12 +15,18 @@ import {
   Sun,
   Ticket as TicketIcon,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
-import { AuthProvider, useAuth } from './context/AuthContext';
+import {
+  AuthProvider,
+  useAuth,
+  type ActiveSessionUser,
+} from './context/AuthContext';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { useTicketingStore } from './hooks/useTicketingStore';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { RoleLoginPortal } from './components/RoleLoginPortal';
 import { AnalyticsOverview } from './components/AnalyticsOverview';
 import { AnalyticsView } from './components/AnalyticsView';
 import { AgentKanbanBoard } from './components/AgentKanbanBoard';
@@ -45,6 +50,7 @@ import {
   type FiscalQuarter,
   type FiscalYear,
   type Ticket,
+  type UserRole,
 } from './types';
 
 type ActiveTab =
@@ -56,69 +62,93 @@ type ActiveTab =
   | 'user-tickets'
   | 'user-new';
 
-function DesklineWorkspace() {
+const ALLOWED_TABS_BY_ROLE: Record<UserRole, ActiveTab[]> = {
+  admin: [
+    'dashboard',
+    'agent-queue',
+    'agent-reports',
+    'agent-analytics',
+    'agent-team',
+    'user-new',
+  ],
+  assigner: ['dashboard', 'agent-queue', 'agent-reports', 'user-new'],
+  officer: ['dashboard', 'agent-queue'],
+  client: ['dashboard', 'user-tickets', 'user-new'],
+  auditor: [
+    'dashboard',
+    'agent-queue',
+    'agent-reports',
+    'agent-analytics',
+    'agent-team',
+  ],
+};
+
+function DesklineWorkspace({
+  sessionUser,
+}: {
+  sessionUser: ActiveSessionUser;
+}) {
   const { theme, toggleTheme } = useTheme();
-  const {
-    sessionUser,
-    authLoading,
-    authError,
-    signInWithGoogle,
-    signOutUser,
-    switchDemoRole,
-    clearAuthError,
-  } = useAuth();
+  const { authError, signOutUser, clearAuthError } = useAuth();
 
   const store = useTicketingStore();
   const isAdmin = sessionUser.role === 'admin';
   const isAssigner = sessionUser.role === 'assigner';
   const isOfficer = sessionUser.role === 'officer';
+  const isClient = sessionUser.role === 'client';
   const isAuditor = sessionUser.role === 'auditor';
   const isStaff = isAdmin || isAssigner || isOfficer;
   const canAssign = isAdmin || isAssigner;
-  const canAccessOperations = isStaff || isAuditor;
+  const allowedTabs = ALLOWED_TABS_BY_ROLE[sessionUser.role];
+
+  const canTab = (tab: ActiveTab) => allowedTabs.includes(tab);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [queueLayout, setQueueLayout] = useState<'kanban' | 'list'>('kanban');
   const [reportInitialFiscalYear, setReportInitialFiscalYear] =
     useState<FiscalYear>(FISCAL_YEAR_LABEL);
-  const [reportInitialQuarter, setReportInitialQuarter] = useState<'ALL' | FiscalQuarter>('ALL');
+  const [reportInitialQuarter, setReportInitialQuarter] = useState<
+    'ALL' | FiscalQuarter
+  >('ALL');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  // Queue filters
+  // Queue filters (Officers default to their own assigned tasks)
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [priorityFilter, setPriorityFilter] = useState<string>('All');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [fiscalYearFilter, setFiscalYearFilter] = useState<string>('All');
   const [quarterFilter, setQuarterFilter] = useState<string>('All');
-  const [assigneeFilter, setAssigneeFilter] = useState<string>('All');
+  const [assigneeFilter, setAssigneeFilter] = useState<string>(() =>
+    sessionUser.role === 'officer' ? sessionUser.uid : 'All'
+  );
 
   // Selected ticket drawer & Assign Ticket modal
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
-  const [assigningTicketId, setAssigningTicketId] = useState<string | null>(null);
+  const [assigningTicketId, setAssigningTicketId] = useState<string | null>(
+    null
+  );
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Keep active tab valid when switching roles (Admin / Client / Auditor)
+  // Guard active tab strictly within the logged-in role's allowed tabs
   useEffect(() => {
-    if (!canAccessOperations && activeTab.startsWith('agent-')) {
+    if (!allowedTabs.includes(activeTab)) {
       setActiveTab('dashboard');
       setSelectedTicketId(null);
       setAssigningTicketId(null);
-    } else if (isAuditor && activeTab.startsWith('user-')) {
-      setActiveTab('dashboard');
-      setSelectedTicketId(null);
-      setAssigningTicketId(null);
-    } else if (isStaff && activeTab === 'user-tickets' && sessionUser.isDemo) {
-      setActiveTab('dashboard');
-      setSelectedTicketId(null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionUser.role]);
+  }, [activeTab, allowedTabs]);
 
   // Subscribe to comments of the currently open ticket in live Firestore mode
   useEffect(() => {
     return store.subscribeToComments(selectedTicketId);
   }, [selectedTicketId, store.subscribeToComments]);
+
+  const navigateTab = (tab: ActiveTab) => {
+    if (!canTab(tab)) return;
+    setActiveTab(tab);
+    setMobileNavOpen(false);
+  };
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -144,9 +174,15 @@ function DesklineWorkspace() {
       } else if (priorityFilter !== 'All' && t.priority !== priorityFilter) {
         return false;
       }
-      if (categoryFilter !== 'All' && t.category !== categoryFilter) return false;
-      if (fiscalYearFilter !== 'All' && t.fiscalYear !== fiscalYearFilter) return false;
-      if (quarterFilter !== 'All' && t.fiscalQuarter !== quarterFilter) return false;
+      if (categoryFilter !== 'All' && t.category !== categoryFilter) {
+        return false;
+      }
+      if (fiscalYearFilter !== 'All' && t.fiscalYear !== fiscalYearFilter) {
+        return false;
+      }
+      if (quarterFilter !== 'All' && t.fiscalQuarter !== quarterFilter) {
+        return false;
+      }
       if (assigneeFilter === 'Unassigned') {
         if (t.assigneeId !== '') return false;
       } else if (assigneeFilter !== 'All' && t.assigneeId !== assigneeFilter) {
@@ -176,6 +212,15 @@ function DesklineWorkspace() {
     [store.tickets, sessionUser.uid]
   );
 
+  // Active tasks assigned to the logged-in Officer
+  const officerAssignedActiveCount = useMemo(
+    () =>
+      store.tickets.filter(
+        (t) => t.assigneeId === sessionUser.uid && t.status !== 'Resolved'
+      ).length,
+    [store.tickets, sessionUser.uid]
+  );
+
   const selectedTicket: Ticket | null = useMemo(
     () => store.tickets.find((t) => t.id === selectedTicketId) || null,
     [store.tickets, selectedTicketId]
@@ -186,6 +231,8 @@ function DesklineWorkspace() {
     [store.tickets, assigningTicketId]
   );
 
+  const defaultAssigneeForRole = isOfficer ? sessionUser.uid : 'All';
+
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
     statusFilter !== 'All' ||
@@ -193,7 +240,7 @@ function DesklineWorkspace() {
     categoryFilter !== 'All' ||
     fiscalYearFilter !== 'All' ||
     quarterFilter !== 'All' ||
-    assigneeFilter !== 'All';
+    assigneeFilter !== defaultAssigneeForRole;
 
   const resetFilters = () => {
     setSearchQuery('');
@@ -202,8 +249,18 @@ function DesklineWorkspace() {
     setCategoryFilter('All');
     setFiscalYearFilter('All');
     setQuarterFilter('All');
-    setAssigneeFilter('All');
+    setAssigneeFilter(defaultAssigneeForRole);
   };
+
+  const portalLabel = isAuditor
+    ? 'Audit Console'
+    : isAssigner
+      ? 'Assigner Console'
+      : isOfficer
+        ? 'Officer Console'
+        : isAdmin
+          ? 'Admin Console'
+          : 'Client Portal';
 
   const breadcrumb = (() => {
     const opsRoot = isAuditor
@@ -219,7 +276,14 @@ function DesklineWorkspace() {
       case 'dashboard':
         return [opsRoot, 'Dashboard'];
       case 'agent-queue':
-        return [opsRoot, 'Ticket Queue'];
+        return [
+          opsRoot,
+          isOfficer
+            ? 'My Assigned Tasks'
+            : isAuditor
+              ? 'Ticket Register'
+              : 'Ticket Queue',
+        ];
       case 'agent-reports':
         return [opsRoot, 'Quarterly Reports'];
       case 'agent-analytics':
@@ -229,7 +293,7 @@ function DesklineWorkspace() {
       case 'user-tickets':
         return ['Client Portal', 'My Tickets'];
       case 'user-new':
-        return ['Client Portal', 'New Request'];
+        return [opsRoot, 'Submit Ticket'];
     }
   })();
 
@@ -262,77 +326,84 @@ function DesklineWorkspace() {
         </button>
       </div>
 
-      {/* Navigation Sections */}
+      {/* Role-Specific Navigation */}
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
-        {canAccessOperations && (
-          <div className="space-y-1">
-            <div className="px-3 pb-1.5 text-xs font-medium text-slate-400 dark:text-slate-500">
-              {isAuditor
-                ? 'Audit Console'
-                : isAssigner
-                  ? 'Assigner Console'
-                  : isOfficer
-                    ? 'Officer Console'
-                    : 'Admin Console'}
-            </div>
+        <div className="space-y-1">
+          <div className="px-3 pb-1.5 text-xs font-medium text-slate-400 dark:text-slate-500">
+            {portalLabel}
+          </div>
+
+          {canTab('dashboard') && (
             <button
               type="button"
-              onClick={() => {
-                setActiveTab('dashboard');
-                setMobileNavOpen(false);
-              }}
+              onClick={() => navigateTab('dashboard')}
               className={navLinkClass('dashboard')}
             >
               <LayoutDashboard className="w-4 h-4 shrink-0" />
               <span>Dashboard</span>
             </button>
+          )}
+
+          {canTab('agent-queue') && (
             <button
               type="button"
               onClick={() => {
-                setActiveTab('agent-queue');
-                setMobileNavOpen(false);
+                if (isOfficer) {
+                  setAssigneeFilter(sessionUser.uid);
+                }
+                navigateTab('agent-queue');
               }}
               className={navLinkClass('agent-queue')}
             >
               <Inbox className="w-4 h-4 shrink-0" />
-              <span>Ticket Queue</span>
+              <span>
+                {isOfficer
+                  ? 'My Assigned Tasks'
+                  : isAuditor
+                    ? 'Ticket Register'
+                    : 'Ticket Queue'}
+              </span>
               <span
                 className={`ml-auto text-xs font-mono tabular-nums ${
                   activeTab === 'agent-queue' ? 'text-white/90' : 'opacity-75'
                 }`}
               >
-                {store.tickets.filter((t) => t.status !== 'Resolved').length}
+                {isOfficer
+                  ? officerAssignedActiveCount
+                  : store.tickets.filter((t) => t.status !== 'Resolved').length}
               </span>
             </button>
+          )}
+
+          {canTab('agent-reports') && (
             <button
               type="button"
               onClick={() => {
                 setReportInitialQuarter('ALL');
-                setActiveTab('agent-reports');
-                setMobileNavOpen(false);
+                navigateTab('agent-reports');
               }}
               className={navLinkClass('agent-reports')}
             >
               <CalendarRange className="w-4 h-4 shrink-0" />
               <span>Quarterly Reports</span>
             </button>
+          )}
+
+          {canTab('agent-analytics') && (
             <button
               type="button"
-              onClick={() => {
-                setActiveTab('agent-analytics');
-                setMobileNavOpen(false);
-              }}
+              onClick={() => navigateTab('agent-analytics')}
               className={navLinkClass('agent-analytics')}
             >
               <BarChart3 className="w-4 h-4 shrink-0" />
               <span>Analytics</span>
             </button>
+          )}
+
+          {canTab('agent-team') && (
             <button
               type="button"
-              onClick={() => {
-                setActiveTab('agent-team');
-                setMobileNavOpen(false);
-              }}
+              onClick={() => navigateTab('agent-team')}
               className={navLinkClass('agent-team')}
             >
               <Users className="w-4 h-4 shrink-0" />
@@ -345,33 +416,12 @@ function DesklineWorkspace() {
                 {store.managedUsers.length}
               </span>
             </button>
-          </div>
-        )}
+          )}
 
-        {!isAuditor && (
-          <div className="space-y-1">
-            <div className="px-3 pb-1.5 text-xs font-medium text-slate-400 dark:text-slate-500">
-              Client Portal
-            </div>
-            {!canAccessOperations && (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('dashboard');
-                  setMobileNavOpen(false);
-                }}
-                className={navLinkClass('dashboard')}
-              >
-                <LayoutDashboard className="w-4 h-4 shrink-0" />
-                <span>Dashboard</span>
-              </button>
-            )}
+          {canTab('user-tickets') && (
             <button
               type="button"
-              onClick={() => {
-                setActiveTab('user-tickets');
-                setMobileNavOpen(false);
-              }}
+              onClick={() => navigateTab('user-tickets')}
               className={navLinkClass('user-tickets')}
             >
               <TicketIcon className="w-4 h-4 shrink-0" />
@@ -384,22 +434,22 @@ function DesklineWorkspace() {
                 {myTickets.length}
               </span>
             </button>
+          )}
+
+          {canTab('user-new') && (
             <button
               type="button"
-              onClick={() => {
-                setActiveTab('user-new');
-                setMobileNavOpen(false);
-              }}
+              onClick={() => navigateTab('user-new')}
               className={navLinkClass('user-new')}
             >
               <Plus className="w-4 h-4 shrink-0" />
               <span>Submit Ticket</span>
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </nav>
 
-      {/* Bottom Controls: Theme, 3-Role Preview / Auth */}
+      {/* Bottom Controls: Theme + Signed-In Account + Sign Out */}
       <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-3 shrink-0">
         {/* Theme Toggle */}
         <button
@@ -420,43 +470,7 @@ function DesklineWorkspace() {
           </span>
         </button>
 
-        {/* Demo Preview Role Switcher (Administrator | Assigner | Officer | Client | Auditor) */}
-        {sessionUser.isDemo && (
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400 px-1">
-              Preview Role
-            </div>
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#FAF8F6] dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-              {(
-                [
-                  { id: 'admin', label: 'Admin' },
-                  { id: 'assigner', label: 'Assigner' },
-                  { id: 'officer', label: 'Officer' },
-                  { id: 'client', label: 'Client' },
-                  { id: 'auditor', label: 'Auditor' },
-                ] as const
-              ).map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => {
-                    switchDemoRole(r.id);
-                    setActiveTab('dashboard');
-                  }}
-                  className={`py-1.5 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
-                    sessionUser.role === r.id
-                      ? 'bg-[#E36821] text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {r.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Account Card & Google Auth */}
+        {/* Signed-In User & Explicit Sign Out */}
         <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5">
           <div className="flex items-center gap-2.5 px-1">
             <UserAvatar
@@ -471,32 +485,24 @@ function DesklineWorkspace() {
               <div className="flex items-center gap-1.5 mt-0.5">
                 <RoleBadge role={sessionUser.role} />
                 <span className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
-                  {sessionUser.isDemo ? 'Preview' : 'Google'}
+                  {sessionUser.authProvider === 'active-directory'
+                    ? 'Active Directory'
+                    : sessionUser.authProvider === 'google'
+                      ? 'Google'
+                      : 'Workspace'}
                 </span>
               </div>
             </div>
           </div>
 
-          {sessionUser.isDemo ? (
-            <button
-              type="button"
-              disabled={authLoading}
-              onClick={() => void signInWithGoogle()}
-              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium rounded-lg bg-[#E36821] text-white hover:bg-[#CC5A19] disabled:opacity-60 transition-colors cursor-pointer"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              {authLoading ? 'Signing in...' : 'Sign in with Google'}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void signOutUser()}
-              className="w-full inline-flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Sign out
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => void signOutUser()}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-[#E36821]/50 hover:text-[#E36821] dark:hover:text-[#F68D1F] hover:bg-[#FFF5EE]/60 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            Sign out
+          </button>
         </div>
       </div>
     </div>
@@ -525,7 +531,7 @@ function DesklineWorkspace() {
 
       {/* Main Content Shell */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar: Breadcrumb Left + Single Primary Action Right */}
+        {/* Top Bar: Breadcrumb Left + Role Primary Action Right */}
         <header className="h-16 px-4 sm:px-6 lg:px-8 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 sticky top-0 z-30 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -560,7 +566,7 @@ function DesklineWorkspace() {
               activeTab !== 'agent-reports' ? (
                 <button
                   type="button"
-                  onClick={() => setActiveTab('agent-reports')}
+                  onClick={() => navigateTab('agent-reports')}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg bg-[#E36821] text-white hover:bg-[#CC5A19] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <CalendarRange className="w-4 h-4" />
@@ -572,10 +578,29 @@ function DesklineWorkspace() {
                   Auditor Read-Only
                 </span>
               )
+            ) : isOfficer ? (
+              activeTab !== 'agent-queue' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssigneeFilter(sessionUser.uid);
+                    navigateTab('agent-queue');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg bg-[#E36821] text-white hover:bg-[#CC5A19] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Wrench className="w-4 h-4" />
+                  My Assigned Tasks
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[#FFF4EB] text-[#B84D12] border border-[#F68D1F]/40 dark:bg-[#E36821]/15 dark:text-[#FBB052] dark:border-[#F68D1F]/30 whitespace-nowrap">
+                  <Wrench className="w-3.5 h-3.5" />
+                  Officer Workspace
+                </span>
+              )
             ) : (
               <button
                 type="button"
-                onClick={() => setActiveTab('user-new')}
+                onClick={() => navigateTab('user-new')}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium rounded-lg bg-[#E36821] text-white hover:bg-[#CC5A19] transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Plus className="w-4 h-4" />
@@ -624,30 +649,35 @@ function DesklineWorkspace() {
               managedUsers={store.managedUsers}
               viewerRole={sessionUser.role}
               viewerName={sessionUser.displayName}
+              viewerUid={sessionUser.uid}
               onSelectTicket={(t) => setSelectedTicketId(t.id)}
               onAssignTicket={
                 canAssign ? (t) => setAssigningTicketId(t.id) : undefined
               }
               onOpenQueue={(preset) => {
+                if (!canTab('agent-queue')) return;
                 setSearchQuery('');
                 setStatusFilter(preset?.status ?? 'All');
                 setPriorityFilter(preset?.priority ?? 'All');
                 setCategoryFilter('All');
                 setFiscalYearFilter(preset?.fiscalYear ?? 'All');
                 setQuarterFilter(preset?.quarter ?? 'All');
-                setAssigneeFilter(preset?.assignee ?? 'All');
-                setActiveTab('agent-queue');
+                setAssigneeFilter(
+                  preset?.assignee ?? (isOfficer ? sessionUser.uid : 'All')
+                );
+                navigateTab('agent-queue');
               }}
               onOpenReports={(quarter, fiscalYear) => {
+                if (!canTab('agent-reports')) return;
                 if (fiscalYear) setReportInitialFiscalYear(fiscalYear);
                 setReportInitialQuarter(quarter ?? 'ALL');
-                setActiveTab('agent-reports');
+                navigateTab('agent-reports');
               }}
-              onOpenTeam={() => setActiveTab('agent-team')}
-              onOpenNewTicket={() => setActiveTab('user-new')}
-              onOpenMyTickets={() => setActiveTab('user-tickets')}
+              onOpenTeam={() => navigateTab('agent-team')}
+              onOpenNewTicket={() => navigateTab('user-new')}
+              onOpenMyTickets={() => navigateTab('user-tickets')}
             />
-          ) : activeTab === 'agent-queue' && canAccessOperations ? (
+          ) : activeTab === 'agent-queue' && canTab('agent-queue') ? (
             <div className="space-y-6">
               {/* Analytics KPI Strip */}
               <AnalyticsOverview
@@ -724,7 +754,7 @@ function DesklineWorkspace() {
                     ))}
                   </select>
 
-                  {/* Fiscal Year Filter (FY26-27 & FY27-28) */}
+                  {/* Fiscal Year Filter */}
                   <select
                     aria-label="Filter by fiscal year"
                     value={fiscalYearFilter}
@@ -754,7 +784,7 @@ function DesklineWorkspace() {
                     ))}
                   </select>
 
-                  {/* Assigned Admin Filter */}
+                  {/* Assignee Filter */}
                   <select
                     aria-label="Filter by assignee"
                     value={assigneeFilter}
@@ -765,7 +795,9 @@ function DesklineWorkspace() {
                     <option value="Unassigned">Unassigned</option>
                     {store.agents.map((a) => (
                       <option key={a.uid} value={a.uid}>
-                        {a.displayName}
+                        {a.uid === sessionUser.uid
+                          ? `${a.displayName} (Me)`
+                          : a.displayName}
                       </option>
                     ))}
                   </select>
@@ -831,7 +863,9 @@ function DesklineWorkspace() {
                   }
                   onMoveTicketStatus={async (ticket, nextStatus) => {
                     if (!isStaff) return;
-                    await store.updateTicketFields(ticket, { status: nextStatus });
+                    await store.updateTicketFields(ticket, {
+                      status: nextStatus,
+                    });
                     showToast(`${ticket.ticketKey} moved to ${nextStatus}`);
                   }}
                 />
@@ -847,16 +881,16 @@ function DesklineWorkspace() {
                 />
               )}
             </div>
-          ) : activeTab === 'agent-reports' && canAccessOperations ? (
+          ) : activeTab === 'agent-reports' && canTab('agent-reports') ? (
             <QuarterlyReportView
               tickets={store.tickets}
               initialFiscalYear={reportInitialFiscalYear}
               initialQuarter={reportInitialQuarter}
               onSelectTicket={(t) => setSelectedTicketId(t.id)}
             />
-          ) : activeTab === 'agent-analytics' && canAccessOperations ? (
+          ) : activeTab === 'agent-analytics' && canTab('agent-analytics') ? (
             <AnalyticsView tickets={store.tickets} agents={store.agents} />
-          ) : activeTab === 'agent-team' && canAccessOperations ? (
+          ) : activeTab === 'agent-team' && canTab('agent-team') ? (
             <TeamRolesView
               managedUsers={store.managedUsers}
               tickets={store.tickets}
@@ -879,29 +913,50 @@ function DesklineWorkspace() {
                 showToast('User removed from workspace');
               }}
             />
-          ) : activeTab === 'user-new' && !isAuditor ? (
+          ) : activeTab === 'user-new' && canTab('user-new') ? (
             <NewTicketForm
-              isAuthenticated={store.isLive}
+              isAuthenticated={
+                store.isLive || sessionUser.authProvider === 'active-directory'
+              }
               onCancel={() =>
-                setActiveTab(isStaff ? 'agent-queue' : 'user-tickets')
+                navigateTab(isClient ? 'user-tickets' : 'agent-queue')
               }
               onSubmitTicket={async (input) => {
                 const created = await store.createTicket(input);
                 showToast(`Ticket ${created.ticketKey} submitted`);
-                setActiveTab(isStaff ? 'agent-queue' : 'user-tickets');
+                navigateTab(isClient ? 'user-tickets' : 'agent-queue');
                 setSelectedTicketId(created.id);
               }}
             />
-          ) : (
+          ) : activeTab === 'user-tickets' && canTab('user-tickets') ? (
             <UserTicketsView
               tickets={myTickets}
               loading={store.loadingTickets}
               isLive={store.isLive}
               onSelectTicket={(t) => setSelectedTicketId(t.id)}
-              onCreateNew={() => setActiveTab('user-new')}
+              onCreateNew={() => navigateTab('user-new')}
               onLoadStarterTickets={
                 store.isLive ? store.loadStarterTicketsForUser : undefined
               }
+            />
+          ) : (
+            <DashboardView
+              tickets={store.tickets}
+              myTickets={myTickets}
+              agents={store.agents}
+              managedUsers={store.managedUsers}
+              viewerRole={sessionUser.role}
+              viewerName={sessionUser.displayName}
+              viewerUid={sessionUser.uid}
+              onSelectTicket={(t) => setSelectedTicketId(t.id)}
+              onAssignTicket={
+                canAssign ? (t) => setAssigningTicketId(t.id) : undefined
+              }
+              onOpenQueue={() => navigateTab('agent-queue')}
+              onOpenReports={() => navigateTab('agent-reports')}
+              onOpenTeam={() => navigateTab('agent-team')}
+              onOpenNewTicket={() => navigateTab('user-new')}
+              onOpenMyTickets={() => navigateTab('user-tickets')}
             />
           )}
         </main>
@@ -913,15 +968,11 @@ function DesklineWorkspace() {
           ticket={selectedTicket}
           comments={store.commentsByTicket[selectedTicket.id] || []}
           agents={store.agents}
-          viewerRole={
-            isStaff && activeTab === 'user-tickets' ? 'client' : sessionUser.role
-          }
+          viewerRole={sessionUser.role}
           viewerName={sessionUser.displayName}
           onClose={() => setSelectedTicketId(null)}
           onOpenAssignModal={
-            canAssign && activeTab !== 'user-tickets'
-              ? (t) => setAssigningTicketId(t.id)
-              : undefined
+            canAssign ? (t) => setAssigningTicketId(t.id) : undefined
           }
           onUpdateTicket={async (ticket, changes) => {
             if (!isStaff) return;
@@ -960,12 +1011,40 @@ function DesklineWorkspace() {
   );
 }
 
+function AppShell() {
+  const { authReady, sessionUser } = useAuth();
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#FAF8F6] dark:bg-slate-950 flex items-center justify-center">
+        <div className="flex items-center gap-3 text-sm text-slate-500 dark:text-slate-400">
+          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#E36821] to-[#F68D1F] flex items-center justify-center text-white font-display font-bold text-sm">
+            D
+          </div>
+          <span>Checking session...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!sessionUser) {
+    return <RoleLoginPortal />;
+  }
+
+  return (
+    <DesklineWorkspace
+      key={`${sessionUser.uid}:${sessionUser.role}`}
+      sessionUser={sessionUser}
+    />
+  );
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider>
         <AuthProvider>
-          <DesklineWorkspace />
+          <AppShell />
         </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>

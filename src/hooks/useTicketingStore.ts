@@ -82,12 +82,17 @@ export interface AddUserInput {
 
 export function useTicketingStore() {
   const { firebaseUser, sessionUser, authReady } = useAuth();
+  const activeRole: UserRole = sessionUser?.role ?? 'client';
+  const activeUid = sessionUser?.uid ?? '';
+  const activeDisplayName = sessionUser?.displayName ?? 'Deskline User';
+  const activeAvatarUrl = sessionUser?.avatarUrl ?? '';
+
   const isLive = Boolean(firebaseUser);
   const isStaff =
-    sessionUser.role === 'admin' ||
-    sessionUser.role === 'assigner' ||
-    sessionUser.role === 'officer';
-  const canReadAll = isStaff || sessionUser.role === 'auditor';
+    activeRole === 'admin' ||
+    activeRole === 'assigner' ||
+    activeRole === 'officer';
+  const canReadAll = isStaff || activeRole === 'auditor';
 
   const initialDemo = useMemo(
     () => buildSeedDataset(DEMO_END_USER.uid, DEMO_END_USER.displayName),
@@ -176,7 +181,7 @@ export function useTicketingStore() {
 
         if (
           snapshot.empty &&
-          sessionUser.role === 'admin' &&
+          activeRole === 'admin' &&
           !seededOnceRef.current
         ) {
           seededOnceRef.current = true;
@@ -184,7 +189,7 @@ export function useTicketingStore() {
           try {
             await seedInitialTicketsToFirestore(
               firebaseUser.uid,
-              sessionUser.displayName
+              activeDisplayName
             );
           } catch (err) {
             setStoreError(
@@ -203,7 +208,7 @@ export function useTicketingStore() {
     );
 
     return () => unsubscribe();
-  }, [authReady, firebaseUser, canReadAll, sessionUser.role, sessionUser.displayName]);
+  }, [authReady, firebaseUser, canReadAll, activeRole, activeDisplayName]);
 
   // Subscribe to /roles & /directory when signed in as Admin or Auditor
   useEffect(() => {
@@ -349,30 +354,30 @@ export function useTicketingStore() {
     if (firebaseUser && !map.has(firebaseUser.uid)) {
       map.set(firebaseUser.uid, {
         uid: firebaseUser.uid,
-        displayName: sessionUser.displayName,
+        displayName: activeDisplayName,
         title:
-          sessionUser.role === 'admin'
+          activeRole === 'admin'
             ? 'Administrator'
-            : sessionUser.role === 'assigner'
+            : activeRole === 'assigner'
               ? 'Ticket Assigner'
-              : sessionUser.role === 'officer'
+              : activeRole === 'officer'
                 ? 'Task Execution Officer'
                 : 'Workspace Member',
         department:
-          sessionUser.role === 'admin'
+          activeRole === 'admin'
             ? 'System Administration'
-            : sessionUser.role === 'assigner'
+            : activeRole === 'assigner'
               ? 'Triage & Dispatch'
-              : sessionUser.role === 'officer'
+              : activeRole === 'officer'
                 ? 'Support Operations'
-                : sessionUser.role === 'auditor'
+                : activeRole === 'auditor'
                   ? 'Risk & Governance'
                   : 'Client',
-        avatarUrl: sessionUser.avatarUrl,
-        role: sessionUser.role,
+        avatarUrl: activeAvatarUrl,
+        role: activeRole,
         updatedAtMs: Date.now(),
       });
-    } else if (firebaseUser && sessionUser.role === 'admin') {
+    } else if (firebaseUser && activeRole === 'admin') {
       const existingSelf = map.get(firebaseUser.uid);
       if (existingSelf && existingSelf.role !== 'admin') {
         map.set(firebaseUser.uid, { ...existingSelf, role: 'admin' });
@@ -381,7 +386,16 @@ export function useTicketingStore() {
     return Array.from(map.values()).sort((a, b) =>
       a.displayName.localeCompare(b.displayName)
     );
-  }, [isLive, demoManagedUsers, liveRoles, directoryUsers, firebaseUser, sessionUser]);
+  }, [
+    isLive,
+    demoManagedUsers,
+    liveRoles,
+    directoryUsers,
+    firebaseUser,
+    activeDisplayName,
+    activeAvatarUrl,
+    activeRole,
+  ]);
 
   // Assignable task performers (Officers & Administrators) derived live from managedUsers
   const agents: SupportAgent[] = useMemo(() => {
@@ -425,8 +439,8 @@ export function useTicketingStore() {
       const now = Date.now();
       const title = input.title.trim().slice(0, BLUEPRINT_LIMITS.TITLE_MAX);
       const description = input.description.trim().slice(0, BLUEPRINT_LIMITS.DESCRIPTION_MAX);
-      const requesterId = sessionUser.uid;
-      const requesterName = sessionUser.displayName.slice(0, BLUEPRINT_LIMITS.NAME_MAX);
+      const requesterId = activeUid;
+      const requesterName = activeDisplayName.slice(0, BLUEPRINT_LIMITS.NAME_MAX);
       const fiscalQuarter = input.fiscalQuarter || deriveFiscalQuarterFromDate(new Date(now));
       const fiscalYear = input.fiscalYear || deriveFiscalYearFromDate(new Date(now));
 
@@ -507,7 +521,7 @@ export function useTicketingStore() {
         handleFirestoreError(error, OperationType.CREATE, path);
       }
     },
-    [isLive, nextTicketKey, sessionUser]
+    [isLive, nextTicketKey, activeUid, activeDisplayName]
   );
 
   // Update Ticket (Admin action: status, priority, category, assignee, quarter, fiscal year)
@@ -589,7 +603,7 @@ export function useTicketingStore() {
   // Add Comment (Public reply or Admin Internal Note; Auditors are read-only)
   const addComment = useCallback(
     async (ticket: Ticket, bodyText: string, isInternal: boolean) => {
-      if (sessionUser.role === 'auditor') return;
+      if (!sessionUser || activeRole === 'auditor') return;
       const cleanedBody = bodyText.trim().slice(0, BLUEPRINT_LIMITS.COMMENT_MAX);
       if (!cleanedBody) return;
 
@@ -600,16 +614,16 @@ export function useTicketingStore() {
         id: commentId,
         ticketId: ticket.id,
         ticketRequesterId: ticket.requesterId,
-        authorId: sessionUser.uid,
-        authorName: sessionUser.displayName.slice(0, BLUEPRINT_LIMITS.NAME_MAX),
-        authorRole: sessionUser.role,
+        authorId: activeUid,
+        authorName: activeDisplayName.slice(0, BLUEPRINT_LIMITS.NAME_MAX),
+        authorRole: activeRole,
         body: cleanedBody,
         isInternal: effectiveInternal,
         createdAtMs: now,
       };
 
       const nextStatus: TicketStatus =
-        sessionUser.role === 'client' && ticket.status === 'Waiting on Customer'
+        activeRole === 'client' && ticket.status === 'Waiting on Customer'
           ? 'Open'
           : ticket.status;
 
@@ -639,9 +653,9 @@ export function useTicketingStore() {
         batch.set(doc(db, 'tickets', ticket.id, 'comments', commentId), {
           ticketId: ticket.id,
           ticketRequesterId: ticket.requesterId,
-          authorId: sessionUser.uid,
+          authorId: activeUid,
           authorName: newComment.authorName,
-          authorRole: sessionUser.role,
+          authorRole: activeRole,
           body: cleanedBody,
           isInternal: effectiveInternal,
           createdAt: serverTimestamp(),
@@ -656,7 +670,7 @@ export function useTicketingStore() {
         handleFirestoreError(error, OperationType.WRITE, commentPath);
       }
     },
-    [isLive, sessionUser]
+    [isLive, sessionUser, isStaff, activeUid, activeDisplayName, activeRole]
   );
 
   // Add a New User & Assign Role (admin, client, auditor)
@@ -819,7 +833,7 @@ export function useTicketingStore() {
 
   const loadStarterTicketsForUser = useCallback(async () => {
     if (!isLive || !firebaseUser) return;
-    const starter = buildSeedDataset(firebaseUser.uid, sessionUser.displayName).tickets.filter(
+    const starter = buildSeedDataset(firebaseUser.uid, activeDisplayName).tickets.filter(
       (t) => t.requesterId === firebaseUser.uid
     );
     for (const s of starter) {
@@ -834,7 +848,7 @@ export function useTicketingStore() {
         aiSuggestedPriority: s.aiSuggestedPriority,
       });
     }
-  }, [isLive, firebaseUser, sessionUser.displayName, createTicket]);
+  }, [isLive, firebaseUser, activeDisplayName, createTicket]);
 
   return {
     tickets,

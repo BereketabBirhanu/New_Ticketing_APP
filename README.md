@@ -13,7 +13,8 @@ It features 5-role access control (**Administrator**, **Ticket Assigner**, **Off
 | Capability | Description |
 | --- | --- |
 | **Role-Aware Dashboard** | Executive KPI strip, interactive 5-year (`FY26–27` through `FY30–31`) Q1–Q4 volume chart, Officer/Admin workload capacity bars, priority fast-assignment queue, and a focused Client dashboard. |
-| **Role-Based Access Control (RBAC)** | Five roles enforced in UI & Firestore Security Rules: **Administrator** (*Bereketab Birhanu*, full control), **Ticket Assigner** (*Mulualem*, triage & assignment), **Officer** (*Officer*, task execution & resolution), **Client** (submit & track own tickets), and **Auditor** (read-only compliance & reports). |
+| **Role-Based Access Control (RBAC) & Separate Login Portals** | Five roles enforced in UI & Firestore Security Rules, each logging in separately (`?portal=admin`, `?portal=assigner`, `?portal=officer`, `?portal=client`, `?portal=auditor`) with isolated pages: **Administrator** (*Bereketab Birhanu*), **Ticket Assigner** (*Mulualem*), **Officer** (*Officer*), **Client**, and **Auditor**. |
+| **Enterprise Authentication (Active Directory + Google)** | Supports **Microsoft Active Directory (Entra ID / Azure AD)** via OAuth 2.0 + OIDC (PKCE) with server-side group/App Role/UPN mapping, **Firebase Google Sign-In**, and per-role Workspace Accounts. |
 | **Ticket Queue (Kanban & List)** | Drag-and-drop Kanban board and sortable List table with live filters for Search, Status, Priority, Category, Fiscal Year (`FY26–27` – `FY30–31`), Quarter, and Assigned Officer/Admin. |
 | **Fast Ticket Assignment** | Dedicated **Assign Ticket Modal** accessible from the Dashboard, Kanban cards, List rows, and Ticket Detail Drawer with live active workload counts per Officer and Administrator. |
 | **User & Role Management** | Administrators can add new users, assign or change roles (`admin`, `assigner`, `officer`, `client`, `auditor`), and remove user entries. Newly added Officers and Administrators immediately become assignable task performers. |
@@ -26,8 +27,8 @@ It features 5-role access control (**Administrator**, **Ticket Assigner**, **Off
 ## Tech Stack
 
 - **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide Icons
-- **Backend (BFF):** Express 4, `tsx`, `@google/genai` SDK
-- **Database & Auth:** Firebase Authentication (Google Sign-In) & Cloud Firestore
+- **Backend (BFF):** Express 4, `tsx`, `@google/genai` SDK, Native OAuth 2.0 / OIDC PKCE Active Directory handler
+- **Database & Auth:** Microsoft Active Directory (Entra ID / Azure AD), Firebase Authentication (Google Sign-In) & Cloud Firestore
 - **Security & Testing:** Firestore Security Rules (`firestore.rules`) + `@firebase/eslint-plugin-security-rules`
 
 ---
@@ -75,14 +76,29 @@ Edit `.env`:
 # Required for server-side AI Triage and AI Draft Reply routes
 GEMINI_API_KEY="your_real_gemini_api_key"
 
-# Public URL where the app is served (used for self-referential links)
+# Public URL where the app is served (used for Active Directory OAuth callback & links)
 APP_URL="http://localhost:3000"
+
+# Microsoft Active Directory (Entra ID / Azure AD) OAuth 2.0 / OIDC
+AD_TENANT_ID="your-entra-tenant-id"
+AD_CLIENT_ID="your-entra-app-client-id"
+AD_CLIENT_SECRET="your-entra-client-secret"
+
+# Optional: Map AD Security Groups or UPNs/Emails to Deskline roles (comma-separated)
+AD_ROLE_ADMIN_GROUPS=""
+AD_ROLE_ASSIGNER_GROUPS=""
+AD_ROLE_OFFICER_GROUPS=""
+AD_ROLE_AUDITOR_GROUPS=""
+AD_ROLE_ADMIN_USERS=""
+AD_ROLE_ASSIGNER_USERS=""
+AD_ROLE_OFFICER_USERS=""
+AD_ROLE_AUDITOR_USERS=""
 
 # Optional: Port override (defaults to 3000)
 PORT=3000
 ```
 
-> **Security Note:** Never commit `.env` to GitHub. `.gitignore` already excludes `.env` and `.env.*` while keeping `.env.example`.
+> **Security Note:** Never commit `.env` to GitHub. `.gitignore` already excludes `.env` and `.env.*` while keeping `.env.example`. Register `<APP_URL>/auth/ad/callback` as a Web Redirect URI in your Microsoft Entra ID app registration.
 
 ### 1.4 Configure Firebase Client Settings
 
@@ -133,8 +149,8 @@ npm run dev
 
 Open **http://localhost:3000** in your browser.
 
-- Before signing in with Google, you can immediately test **Admin**, **Client**, and **Auditor** views using the **Preview Role** switcher in the sidebar.
-- Clicking **Sign in with Google** connects to your live Cloud Firestore database.
+- Select a dedicated role portal (`?portal=admin`, `?portal=assigner`, `?portal=officer`, `?portal=client`, or `?portal=auditor`) and sign in with **Active Directory (Entra ID)**, **Google**, or a **Workspace Role Account**.
+- Each role only accesses its authorized pages; click **Sign out** in the sidebar to switch roles.
 
 ---
 
