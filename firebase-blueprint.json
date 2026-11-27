@@ -1,0 +1,363 @@
+{
+  "entities": {
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Legacy trusted Support Agent / Admin role registry entry keyed by user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "title", "avatarUrl", "grantedBy", "createdAt"]
+    },
+    "UserRoleAssignment": {
+      "title": "UserRoleAssignment",
+      "description": "Trusted RBAC user and role assignment record (admin, assigner, officer, client, or auditor).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "assigner", "officer", "client", "auditor"]
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "title",
+        "department",
+        "avatarUrl",
+        "role",
+        "grantedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserDirectoryProfile": {
+      "title": "UserDirectoryProfile",
+      "description": "Non-PII directory entry for an authenticated Deskline user (zero email/phone/address).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "department": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "avatarUrl", "department", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly isolated PII document storing user email address.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "Customer support or IT ticket record with FY 2026-2027 quarterly tracking.",
+      "type": "object",
+      "properties": {
+        "ticketKey": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[A-Z]{2,6}-[0-9]{1,8}$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "description": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 5000
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Billing", "Technical Issue", "Account Access", "General"]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["Low", "Medium", "High", "Urgent"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Open", "In Progress", "Waiting on Customer", "Resolved"]
+        },
+        "requesterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "assigneeId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "assigneeName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "attachmentName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "attachmentUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "attachmentMimeType": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "attachmentSize": {
+          "type": "integer"
+        },
+        "aiSuggestedCategory": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "aiSuggestedPriority": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "commentCount": {
+          "type": "integer"
+        },
+        "resolutionMinutes": {
+          "type": "integer"
+        },
+        "fiscalQuarter": {
+          "type": "string",
+          "enum": ["Q1", "Q2", "Q3", "Q4"]
+        },
+        "fiscalYear": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ticketKey",
+        "title",
+        "description",
+        "category",
+        "priority",
+        "status",
+        "requesterId",
+        "requesterName",
+        "assigneeId",
+        "assigneeName",
+        "attachmentName",
+        "attachmentUrl",
+        "attachmentMimeType",
+        "attachmentSize",
+        "aiSuggestedCategory",
+        "aiSuggestedPriority",
+        "commentCount",
+        "resolutionMinutes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TicketComment": {
+      "title": "TicketComment",
+      "description": "Threaded public reply or internal agent note attached to a ticket.",
+      "type": "object",
+      "properties": {
+        "ticketId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ticketRequesterId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "authorRole": {
+          "type": "string",
+          "enum": ["user", "agent", "admin", "assigner", "officer", "client", "auditor"]
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "isInternal": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ticketId",
+        "ticketRequesterId",
+        "authorId",
+        "authorName",
+        "authorRole",
+        "body",
+        "isInternal",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Trusted registry of Support Agents (Admins)."
+    },
+    "/roles/{memberId}": {
+      "schema": { "$ref": "#/entities/UserRoleAssignment" },
+      "description": "Trusted RBAC user directory and role assignments (admin, assigner, officer, client, auditor)."
+    },
+    "/directory/{userId}": {
+      "schema": { "$ref": "#/entities/UserDirectoryProfile" },
+      "description": "Non-PII user directory profile document (no email/phone/address)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Strictly owner/admin-only PII record containing user email."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "Customer support and IT tickets."
+    },
+    "/tickets/{ticketId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/TicketComment" },
+      "description": "Public replies and internal agent-only notes for a ticket."
+    }
+  }
+}

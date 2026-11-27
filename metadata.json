@@ -1,0 +1,8 @@
+{
+  "name": "Deskline",
+  "description": "Full-stack customer support and IT ticketing platform with role-based access control, Kanban & list queues, analytics, and Gemini-powered auto-triage and reply drafting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

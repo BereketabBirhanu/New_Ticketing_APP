@@ -1,0 +1,490 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'metasebya11@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+        || (
+          isVerifiedUser()
+          && exists(/databases/$(database)/documents/roles/$(request.auth.uid))
+          && get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role == 'admin'
+        );
+    }
+
+    function isAssigner() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/roles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role == 'assigner';
+    }
+
+    function isOfficer() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/roles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role == 'officer';
+    }
+
+    function isAuditor() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/roles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/roles/$(request.auth.uid)).data.role == 'auditor';
+    }
+
+    function isOperationsStaff() {
+      return isAdmin() || isAssigner() || isOfficer();
+    }
+
+    function isValidAvatarUrl(url) {
+      return url is string && url.size() <= 500
+        && (url == '' || url.matches('^(https://|/src/assets/images/).+$'));
+    }
+
+    function isValidAttachmentUrl(url) {
+      return url is string && url.size() <= 500
+        && (url == '' || url.matches('^/(api/attachments|src/assets/images)/[a-zA-Z0-9_.\\-]+$'));
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+    function isValidAdminRole(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'title', 'avatarUrl', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'title', 'avatarUrl', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.title is string && data.title.size() <= 100
+        && isValidAvatarUrl(data.avatarUrl)
+        && isValidId(data.grantedBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRoleAssignment(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'title',
+          'department',
+          'avatarUrl',
+          'role',
+          'grantedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'title',
+          'department',
+          'avatarUrl',
+          'role',
+          'grantedBy',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.title is string && data.title.size() <= 100
+        && data.department is string && data.department.size() <= 80
+        && isValidAvatarUrl(data.avatarUrl)
+        && data.role is string && data.role in ['admin', 'assigner', 'officer', 'client', 'auditor']
+        && isValidId(data.grantedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserDirectoryProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'avatarUrl', 'department', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'avatarUrl', 'department', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && isValidAvatarUrl(data.avatarUrl)
+        && data.department is string && data.department.size() <= 80
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTicket(data) {
+      return data.keys().hasAll([
+          'ticketKey',
+          'title',
+          'description',
+          'category',
+          'priority',
+          'status',
+          'requesterId',
+          'requesterName',
+          'assigneeId',
+          'assigneeName',
+          'attachmentName',
+          'attachmentUrl',
+          'attachmentMimeType',
+          'attachmentSize',
+          'aiSuggestedCategory',
+          'aiSuggestedPriority',
+          'commentCount',
+          'resolutionMinutes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ticketKey',
+          'title',
+          'description',
+          'category',
+          'priority',
+          'status',
+          'requesterId',
+          'requesterName',
+          'assigneeId',
+          'assigneeName',
+          'attachmentName',
+          'attachmentUrl',
+          'attachmentMimeType',
+          'attachmentSize',
+          'aiSuggestedCategory',
+          'aiSuggestedPriority',
+          'commentCount',
+          'resolutionMinutes',
+          'fiscalQuarter',
+          'fiscalYear',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ticketKey is string && data.ticketKey.size() >= 3 && data.ticketKey.size() <= 24 && data.ticketKey.matches('^[A-Z]{2,6}-[0-9]{1,8}$')
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
+        && data.description is string && data.description.size() >= 5 && data.description.size() <= 5000
+        && data.category is string && data.category in ['Billing', 'Technical Issue', 'Account Access', 'General']
+        && data.priority is string && data.priority in ['Low', 'Medium', 'High', 'Urgent']
+        && data.status is string && data.status in ['Open', 'In Progress', 'Waiting on Customer', 'Resolved']
+        && isValidId(data.requesterId)
+        && data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 100
+        && data.assigneeId is string && data.assigneeId.size() <= 128 && (data.assigneeId == '' || isValidId(data.assigneeId))
+        && data.assigneeName is string && data.assigneeName.size() <= 100
+        && data.attachmentName is string && data.attachmentName.size() <= 200
+        && isValidAttachmentUrl(data.attachmentUrl)
+        && data.attachmentMimeType is string && data.attachmentMimeType.size() <= 100
+        && data.attachmentSize is int && data.attachmentSize >= 0 && data.attachmentSize <= 5242880
+        && data.aiSuggestedCategory is string && data.aiSuggestedCategory.size() <= 40
+        && data.aiSuggestedPriority is string && data.aiSuggestedPriority.size() <= 20
+        && data.commentCount is int && data.commentCount >= 0 && data.commentCount <= 10000
+        && data.resolutionMinutes is int && data.resolutionMinutes >= 0 && data.resolutionMinutes <= 100000
+        && (!('fiscalQuarter' in data) || (data.fiscalQuarter is string && data.fiscalQuarter in ['Q1', 'Q2', 'Q3', 'Q4']))
+        && (!('fiscalYear' in data) || (data.fiscalYear is string && data.fiscalYear.size() >= 4 && data.fiscalYear.size() <= 16))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTicketComment(data) {
+      return data.keys().hasAll([
+          'ticketId',
+          'ticketRequesterId',
+          'authorId',
+          'authorName',
+          'authorRole',
+          'body',
+          'isInternal',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ticketId',
+          'ticketRequesterId',
+          'authorId',
+          'authorName',
+          'authorRole',
+          'body',
+          'isInternal',
+          'createdAt'
+        ])
+        && isValidId(data.ticketId)
+        && isValidId(data.ticketRequesterId)
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.authorRole is string && data.authorRole in ['user', 'agent', 'admin', 'assigner', 'officer', 'client', 'auditor']
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 4000
+        && data.isInternal is bool
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection: /admins/{adminId}
+    // =========================================================================
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (request.auth.uid == adminId || isOperationsStaff() || isAuditor());
+      allow list: if isOperationsStaff() || isAuditor();
+      allow create: if isVerifiedUser()
+        && isValidId(adminId)
+        && isValidAdminRole(incoming())
+        && incoming().uid == adminId
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(adminId)
+        && isValidAdminRole(incoming())
+        && incoming().uid == existing().uid
+        && incoming().grantedBy == existing().grantedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'title', 'avatarUrl'])
+        && isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(adminId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Collection: /roles/{memberId} (RBAC Role Assignments: admin/client/auditor)
+    // =========================================================================
+    match /roles/{memberId} {
+      allow get: if isSignedIn() && isValidId(memberId) && (request.auth.uid == memberId || isOperationsStaff() || isAuditor());
+      allow list: if isOperationsStaff() || isAuditor();
+      allow create: if isVerifiedUser()
+        && isValidId(memberId)
+        && isValidRoleAssignment(incoming())
+        && incoming().uid == memberId
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+      allow update: if isVerifiedUser()
+        && isValidId(memberId)
+        && isValidRoleAssignment(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'title', 'department', 'avatarUrl', 'role', 'grantedBy', 'updatedAt'])
+        && incoming().grantedBy == request.auth.uid
+        && isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(memberId) && isAdmin();
+    }
+
+    // =========================================================================
+    // Collection: /directory/{userId} (Non-PII directory profile)
+    // =========================================================================
+    match /directory/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isOperationsStaff() || isAuditor());
+      allow list: if isOperationsStaff() || isAuditor();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserDirectoryProfile(incoming())
+        && incoming().uid == userId
+        && incoming().updatedAt == request.time
+        && request.auth.uid == userId;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserDirectoryProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'department', 'updatedAt']))
+          || (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'avatarUrl', 'department', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Collection: /users/{userId}/private/{docId} (Strict PII Isolation)
+    // =========================================================================
+    match /users/{userId}/private/{docId} {
+      allow get: if isSignedIn() && isValidId(userId) && docId == 'info' && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && docId == 'info'
+        && isValidUserPrivateInfo(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && request.auth.uid == userId;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && docId == 'info'
+        && isValidUserPrivateInfo(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']))
+          || (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Collection: /tickets/{ticketId}
+    // =========================================================================
+    match /tickets/{ticketId} {
+      allow get: if isSignedIn() && isValidId(ticketId) && (existing().requesterId == request.auth.uid || isOperationsStaff() || isAuditor());
+      allow list: if isSignedIn() && (resource.data.requesterId == request.auth.uid || isOperationsStaff() || isAuditor());
+      allow create: if isVerifiedUser()
+        && isValidId(ticketId)
+        && isValidTicket(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || isAssigner()
+          || (
+            !isAuditor()
+            && incoming().requesterId == request.auth.uid
+            && incoming().status == 'Open'
+            && incoming().assigneeId == ''
+            && incoming().assigneeName == ''
+            && incoming().commentCount == 0
+            && incoming().resolutionMinutes == 0
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(ticketId)
+        && isValidTicket(incoming())
+        && incoming().ticketKey == existing().ticketKey
+        && incoming().requesterId == existing().requesterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Administrator manages all mutable ticket fields
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'priority',
+              'category',
+              'assigneeId',
+              'assigneeName',
+              'commentCount',
+              'resolutionMinutes',
+              'fiscalQuarter',
+              'fiscalYear',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Tier 2: Ticket Assigner triages and assigns/reassigns tickets
+          (
+            isAssigner()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'priority',
+              'category',
+              'assigneeId',
+              'assigneeName',
+              'commentCount',
+              'fiscalQuarter',
+              'fiscalYear',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Tier 3: Officer performs the task (updates status, resolutionMinutes, commentCount)
+          (
+            isOfficer()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'resolutionMinutes',
+              'commentCount',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Tier 4: Client Ticket Owner increments comment count & optionally moves Waiting on Customer -> Open (blocked if Resolved or Auditor)
+          (
+            !isAuditor()
+            && existing().requesterId == request.auth.uid
+            && existing().status != 'Resolved'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['commentCount', 'status', 'updatedAt'])
+            && incoming().commentCount == existing().commentCount + 1
+            && (
+              incoming().status == existing().status
+              || (existing().status == 'Waiting on Customer' && incoming().status == 'Open')
+            )
+          )
+        );
+      allow delete: if isVerifiedUser() && isValidId(ticketId) && isAdmin();
+
+      // =======================================================================
+      // Subcollection: /tickets/{ticketId}/comments/{commentId}
+      // =======================================================================
+      match /comments/{commentId} {
+        allow get: if isSignedIn()
+          && isValidId(ticketId)
+          && isValidId(commentId)
+          && (
+            isOperationsStaff()
+            || isAuditor()
+            || (
+              existing().isInternal == false
+              && existing().ticketRequesterId == request.auth.uid
+              && get(/databases/$(database)/documents/tickets/$(ticketId)).data.requesterId == request.auth.uid
+            )
+          );
+        allow list: if isSignedIn()
+          && (
+            (resource.data.ticketRequesterId == request.auth.uid && resource.data.isInternal == false)
+            || isOperationsStaff()
+            || isAuditor()
+          );
+        allow create: if isVerifiedUser()
+          && isValidId(ticketId)
+          && isValidId(commentId)
+          && isValidTicketComment(incoming())
+          && incoming().ticketId == ticketId
+          && incoming().createdAt == request.time
+          && (
+            (
+              isOperationsStaff()
+              && existsAfter(/databases/$(database)/documents/tickets/$(ticketId))
+              && incoming().ticketRequesterId == getAfter(/databases/$(database)/documents/tickets/$(ticketId)).data.requesterId
+            )
+            || (
+              !isAuditor()
+              && incoming().authorId == request.auth.uid
+              && incoming().authorRole in ['user', 'client']
+              && incoming().isInternal == false
+              && exists(/databases/$(database)/documents/tickets/$(ticketId))
+              && get(/databases/$(database)/documents/tickets/$(ticketId)).data.requesterId == request.auth.uid
+              && get(/databases/$(database)/documents/tickets/$(ticketId)).data.status != 'Resolved'
+              && incoming().ticketRequesterId == request.auth.uid
+            )
+          );
+        allow update: if false;
+        allow delete: if isVerifiedUser() && isValidId(ticketId) && isValidId(commentId) && isAdmin();
+      }
+    }
+  }
+}
